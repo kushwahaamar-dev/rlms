@@ -1,0 +1,34 @@
+# Virtual environment
+venv_rlm/
+
+# Environment variables
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.eggs/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Logs (optional - you may want to keep these)
+logs/*.jsonl
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# The cloned rlm repo (it's a submodule or can be cloned fresh)
+rlm/
