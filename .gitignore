@@ -29,6 +29,3 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
-
-# The cloned rlm repo (it's a submodule or can be cloned fresh)
-rlm/
