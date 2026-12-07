@@ -1,6 +1,5 @@
 import copy
 import io
-import json
 import os
 import shutil
 import sys
@@ -163,6 +162,7 @@ class LocalREPL(NonIsolatedEnv):
         self.globals["FINAL_VAR"] = self._final_var
         self.globals["llm_query"] = self._llm_query
         self.globals["llm_query_batched"] = self._llm_query_batched
+        self._global_keys = frozenset(self.globals)
 
     def _final_var(self, variable_name: str) -> str:
         """Return the value of a variable as a final answer."""
@@ -249,23 +249,13 @@ class LocalREPL(NonIsolatedEnv):
             context_index = self._context_count
 
         var_name = f"context_{context_index}"
-
-        if isinstance(context_payload, str):
-            context_path = os.path.join(self.temp_dir, f"context_{context_index}.txt")
-            with open(context_path, "w") as f:
-                f.write(context_payload)
-            self.execute_code(f"with open(r'{context_path}', 'r') as f:\n    {var_name} = f.read()")
-        else:
-            context_path = os.path.join(self.temp_dir, f"context_{context_index}.json")
-            with open(context_path, "w") as f:
-                json.dump(context_payload, f)
-            self.execute_code(
-                f"import json\nwith open(r'{context_path}', 'r') as f:\n    {var_name} = json.load(f)"
-            )
+        self.locals[var_name] = (
+            context_payload if isinstance(context_payload, str) else copy.deepcopy(context_payload)
+        )
 
         # Alias context_0 as 'context' for backward compatibility
         if context_index == 0:
-            self.execute_code(f"context = {var_name}")
+            self.locals["context"] = self.locals[var_name]
 
         self._context_count = max(self._context_count, context_index + 1)
         return context_index
@@ -341,13 +331,15 @@ class LocalREPL(NonIsolatedEnv):
 
         with self._capture_output() as (stdout_buf, stderr_buf), self._temp_cwd():
             try:
-                combined = {**self.globals, **self.locals}
+                combined = self.globals | self.locals
                 exec(code, combined, combined)
 
-                # Update locals with new variables
+                # Update locals with new/updated non-global, non-private variables
+                global_keys = self._global_keys
+                locals_dict = self.locals
                 for key, value in combined.items():
-                    if key not in self.globals and not key.startswith("_"):
-                        self.locals[key] = value
+                    if key not in global_keys and not key.startswith("_"):
+                        locals_dict[key] = value
 
                 stdout = stdout_buf.getvalue()
                 stderr = stderr_buf.getvalue()

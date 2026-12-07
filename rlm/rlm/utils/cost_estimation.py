@@ -30,9 +30,21 @@ MODEL_PRICING: dict[str, tuple[float, float]] = {
 }
 
 
+_SORTED_PRICING: tuple[tuple[str, tuple[float, float]], ...] = tuple(
+    sorted(
+        ((k, v) for k, v in MODEL_PRICING.items() if k != "default"),
+        key=lambda item: len(item[0]),
+        reverse=True,
+    )
+)
+
+
 def get_model_pricing(model_name: str) -> tuple[float, float]:
     """
     Get the pricing for a given model.
+
+    Uses exact match first, then longest-key partial match (so e.g.
+    "gpt-4o-mini-2024-07-18" matches "gpt-4o-mini" rather than "gpt-4").
 
     Args:
         model_name: Name of the model.
@@ -40,17 +52,17 @@ def get_model_pricing(model_name: str) -> tuple[float, float]:
     Returns:
         Tuple of (input_cost_per_1m, output_cost_per_1m) in USD.
     """
-    # Try exact match first
     if model_name in MODEL_PRICING:
         return MODEL_PRICING[model_name]
 
-    # Try to find a partial match (e.g., "gpt-4o-2024-01-01" matches "gpt-4o")
     model_lower = model_name.lower()
-    for known_model, pricing in MODEL_PRICING.items():
-        if known_model != "default" and known_model in model_lower:
+    if model_lower in MODEL_PRICING:
+        return MODEL_PRICING[model_lower]
+
+    for known_model, pricing in _SORTED_PRICING:
+        if known_model in model_lower:
             return pricing
 
-    # Return default pricing for unknown models
     return MODEL_PRICING["default"]
 
 

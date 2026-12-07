@@ -152,6 +152,21 @@ def socket_send(sock: socket.socket, data: dict) -> None:
     sock.sendall(struct.pack(">I", len(payload)) + payload)
 
 
+def _recv_exact(sock: socket.socket, n: int) -> bytearray | None:
+    """Read exactly n bytes from sock into a preallocated bytearray, or None on clean EOF at byte 0."""
+    buf = bytearray(n)
+    view = memoryview(buf)
+    received = 0
+    while received < n:
+        count = sock.recv_into(view[received:])
+        if count == 0:
+            if received == 0:
+                return None
+            raise ConnectionError("Connection closed before message complete")
+        received += count
+    return buf
+
+
 def socket_recv(sock: socket.socket) -> dict:
     """Receive a length-prefixed JSON message from socket.
 
@@ -161,17 +176,17 @@ def socket_recv(sock: socket.socket) -> dict:
     Raises:
         ConnectionError: If connection closes mid-message.
     """
-    raw_len = sock.recv(4)
-    if not raw_len:
+    raw_len = _recv_exact(sock, 4)
+    if raw_len is None:
         return {}
 
     length = struct.unpack(">I", raw_len)[0]
-    payload = b""
-    while len(payload) < length:
-        chunk = sock.recv(length - len(payload))
-        if not chunk:
-            raise ConnectionError("Connection closed before message complete")
-        payload += chunk
+    if length == 0:
+        return {}
+
+    payload = _recv_exact(sock, length)
+    if payload is None:
+        raise ConnectionError("Connection closed before message complete")
 
     return json.loads(payload.decode("utf-8"))
 

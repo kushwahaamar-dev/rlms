@@ -133,26 +133,24 @@ class RLM:
         # Create client and wrap in handler
         client: BaseLM = get_client(self.backend, self.backend_kwargs)
 
-        # Create other_backend_client if provided (for depth=1 routing)
+        # Create other_backend_client and register sub-call clients (avoiding duplicate instantiation)
         other_backend_client: BaseLM | None = None
-        if self.other_backends and self.other_backend_kwargs:
-            other_backend_client = get_client(self.other_backends[0], self.other_backend_kwargs[0])
-
-        lm_handler = LMHandler(client, other_backend_client=other_backend_client)
-
-        # Register other clients to be available as sub-call options (by model name)
+        registered_other_clients: list[BaseLM] = []
         if self.other_backends and self.other_backend_kwargs:
             for backend, kwargs in zip(self.other_backends, self.other_backend_kwargs, strict=True):
-                other_client: BaseLM = get_client(backend, kwargs)
-                lm_handler.register_client(other_client.model_name, other_client)
+                registered_other_clients.append(get_client(backend, kwargs))
+            other_backend_client = registered_other_clients[0]
+
+        lm_handler = LMHandler(client, other_backend_client=other_backend_client)
+        for other_client in registered_other_clients:
+            lm_handler.register_client(other_client.model_name, other_client)
 
         lm_handler.start()
 
         # Environment: reuse if persistent, otherwise create fresh
         if self.persistent and self._persistent_env is not None:
             environment = self._persistent_env
-            # Defensive check: ensure environment supports persistence methods
-            if not self._env_supports_persistence(environment):
+            if not isinstance(environment, SupportsPersistence):
                 raise RuntimeError(
                     f"Persistent environment of type '{type(environment).__name__}' does not "
                     f"implement required methods (update_handler_address, add_context, get_context_count). "
@@ -252,55 +250,63 @@ class RLM:
                 self.verbose.print_iteration(iteration, i + 1)
 
                 if final_answer is not None:
-                    time_end = time.perf_counter()
-                    usage = lm_handler.get_usage_summary()
-                    self.verbose.print_final_answer(final_answer)
-                    self.verbose.print_summary(i + 1, time_end - time_start, usage.to_dict())
-
-                    # Store message history in persistent environment
-                    if self.persistent and isinstance(environment, SupportsPersistence):
-                        environment.add_history(message_history)
-
-                    return RLMChatCompletion(
-                        root_model=self.backend_kwargs.get("model_name", "unknown")
-                        if self.backend_kwargs
-                        else "unknown",
+                    return self._finalize_completion(
                         prompt=prompt,
-                        response=final_answer,
-                        usage_summary=usage,
-                        execution_time=time_end - time_start,
+                        final_answer=final_answer,
+                        lm_handler=lm_handler,
+                        environment=environment,
+                        message_history=message_history,
+                        time_start=time_start,
                         iteration_count=i + 1,
                         total_code_executions=total_code_executions,
                     )
 
                 # Format the iteration for the next prompt.
-                new_messages = format_iteration(iteration)
-
-                # Update message history with the new messages.
-                message_history.extend(new_messages)
+                message_history.extend(format_iteration(iteration))
 
             # Default behavior: we run out of iterations, provide one final answer
-            time_end = time.perf_counter()
             final_answer = self._default_answer(message_history, lm_handler)
-            usage = lm_handler.get_usage_summary()
-            self.verbose.print_final_answer(final_answer)
-            self.verbose.print_summary(self.max_iterations, time_end - time_start, usage.to_dict())
-
-            # Store message history in persistent environment
-            if self.persistent and isinstance(environment, SupportsPersistence):
-                environment.add_history(message_history)
-
-            return RLMChatCompletion(
-                root_model=self.backend_kwargs.get("model_name", "unknown")
-                if self.backend_kwargs
-                else "unknown",
+            return self._finalize_completion(
                 prompt=prompt,
-                response=final_answer,
-                usage_summary=usage,
-                execution_time=time_end - time_start,
+                final_answer=final_answer,
+                lm_handler=lm_handler,
+                environment=environment,
+                message_history=message_history,
+                time_start=time_start,
                 iteration_count=self.max_iterations,
                 total_code_executions=total_code_executions,
             )
+
+    def _finalize_completion(
+        self,
+        prompt: str | dict[str, Any],
+        final_answer: str,
+        lm_handler: LMHandler,
+        environment: BaseEnv,
+        message_history: list[dict[str, Any]],
+        time_start: float,
+        iteration_count: int,
+        total_code_executions: int,
+    ) -> RLMChatCompletion:
+        execution_time = time.perf_counter() - time_start
+        usage = lm_handler.get_usage_summary()
+        self.verbose.print_final_answer(final_answer)
+        self.verbose.print_summary(iteration_count, execution_time, usage.to_dict())
+
+        if self.persistent and isinstance(environment, SupportsPersistence):
+            environment.add_history(message_history)
+
+        return RLMChatCompletion(
+            root_model=self.backend_kwargs.get("model_name", "unknown")
+            if self.backend_kwargs
+            else "unknown",
+            prompt=prompt,
+            response=final_answer,
+            usage_summary=usage,
+            execution_time=execution_time,
+            iteration_count=iteration_count,
+            total_code_executions=total_code_executions,
+        )
 
     def _completion_turn(
         self,
@@ -386,11 +392,6 @@ class RLM:
                 f"add_context(), and get_context_count(). "
                 f"Supported environments: {sorted(persistent_supported_environments)}"
             )
-
-    @staticmethod
-    def _env_supports_persistence(env: BaseEnv) -> bool:
-        """Check if an environment instance supports persistent mode methods."""
-        return isinstance(env, SupportsPersistence)
 
     def close(self) -> None:
         """Clean up persistent environment. Call when done with multi-turn conversations."""

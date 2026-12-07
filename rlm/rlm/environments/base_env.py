@@ -34,21 +34,6 @@ class IsolatedEnv(BaseEnv, ABC):
     guaranteeing complete isolation from the LM process.
     """
 
-    def __init__(self, persistent: bool = False, **kwargs):
-        super().__init__(persistent=persistent, **kwargs)
-
-    @abstractmethod
-    def setup(self):
-        raise NotImplementedError
-
-    @abstractmethod
-    def load_context(self, context_payload: dict | list | str):
-        raise NotImplementedError
-
-    @abstractmethod
-    def execute_code(self, code: str) -> REPLResult:
-        raise NotImplementedError
-
 
 class NonIsolatedEnv(BaseEnv, ABC):
     """
@@ -56,21 +41,6 @@ class NonIsolatedEnv(BaseEnv, ABC):
     depending on the choice of environment. The simplest, default is a local Python REPL that runs
     as a subprocess.
     """
-
-    def __init__(self, persistent: bool = False, **kwargs):
-        super().__init__(persistent=persistent, **kwargs)
-
-    @abstractmethod
-    def setup(self):
-        raise NotImplementedError
-
-    @abstractmethod
-    def load_context(self, context_payload: dict | list | str):
-        raise NotImplementedError
-
-    @abstractmethod
-    def execute_code(self, code: str) -> REPLResult:
-        raise NotImplementedError
 
 
 @runtime_checkable

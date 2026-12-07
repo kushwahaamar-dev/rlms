@@ -1,11 +1,14 @@
 from typing import Any
 
-from dotenv import load_dotenv
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:
+    pass
 
 from rlm.clients.base_lm import BaseLM
 from rlm.core.types import ClientBackend
-
-load_dotenv()
 
 
 def get_client(

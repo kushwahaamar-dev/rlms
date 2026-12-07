@@ -25,38 +25,48 @@ class RLMLogger:
 
         self._iteration_count = 0
         self._metadata_logged = False
+        self._file = None
+
+    def _write_entry(self, entry: dict) -> None:
+        if self._file is None or self._file.closed:
+            self._file = open(self.log_file_path, "a", encoding="utf-8")
+        self._file.write(json.dumps(entry) + "\n")
+        self._file.flush()
 
     def log_metadata(self, metadata: RLMMetadata):
         """Log RLM metadata as the first entry in the file."""
         if self._metadata_logged:
             return
 
-        entry = {
-            "type": "metadata",
-            "timestamp": datetime.now().isoformat(),
-            **metadata.to_dict(),
-        }
-
-        with open(self.log_file_path, "a") as f:
-            json.dump(entry, f)
-            f.write("\n")
-
+        self._write_entry(
+            {
+                "type": "metadata",
+                "timestamp": datetime.now().isoformat(),
+                **metadata.to_dict(),
+            }
+        )
         self._metadata_logged = True
 
     def log(self, iteration: RLMIteration):
         """Log an RLMIteration to the file."""
         self._iteration_count += 1
 
-        entry = {
-            "type": "iteration",
-            "iteration": self._iteration_count,
-            "timestamp": datetime.now().isoformat(),
-            **iteration.to_dict(),
-        }
+        self._write_entry(
+            {
+                "type": "iteration",
+                "iteration": self._iteration_count,
+                "timestamp": datetime.now().isoformat(),
+                **iteration.to_dict(),
+            }
+        )
 
-        with open(self.log_file_path, "a") as f:
-            json.dump(entry, f)
-            f.write("\n")
+    def close(self) -> None:
+        if self._file is not None and not self._file.closed:
+            self._file.close()
+            self._file = None
+
+    def __del__(self) -> None:
+        self.close()
 
     @property
     def iteration_count(self) -> int:

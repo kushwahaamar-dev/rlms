@@ -4,12 +4,17 @@ import os
 from unittest.mock import MagicMock, patch
 
 import pytest
-from dotenv import load_dotenv
+
+pytest.importorskip("google.genai")
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:
+    pass
 
 from rlm.clients.gemini import GeminiClient
 from rlm.core.types import ModelUsageSummary, UsageSummary
-
-load_dotenv()
 
 
 class TestGeminiClientUnit:

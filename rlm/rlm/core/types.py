@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, Literal
@@ -102,7 +103,7 @@ class RLMChatCompletion:
     @property
     def average_iteration_time(self) -> float:
         """Calculate average time per iteration."""
-        if self.iteration_count == 0:
+        if self.iteration_count <= 0:
             return 0.0
         return self.execution_time / self.iteration_count
 
@@ -136,22 +137,12 @@ class REPLResult:
     stdout: str
     stderr: str
     locals: dict
-    execution_time: float
-    llm_calls: list["RLMChatCompletion"]
+    execution_time: float | None = None
+    rlm_calls: list["RLMChatCompletion"] | None = None
 
-    def __init__(
-        self,
-        stdout: str,
-        stderr: str,
-        locals: dict,
-        execution_time: float = None,
-        rlm_calls: list["RLMChatCompletion"] = None,
-    ):
-        self.stdout = stdout
-        self.stderr = stderr
-        self.locals = locals
-        self.execution_time = execution_time
-        self.rlm_calls = rlm_calls or []
+    def __post_init__(self):
+        if self.rlm_calls is None:
+            self.rlm_calls = []
 
     def __str__(self):
         return f"REPLResult(stdout={self.stdout}, stderr={self.stderr}, locals={self.locals}, execution_time={self.execution_time}, rlm_calls={len(self.rlm_calls)})"
@@ -231,6 +222,15 @@ class RLMMetadata:
 ########################################################
 
 
+def _chunk_char_length(chunk: Any) -> int:
+    if isinstance(chunk, str):
+        return len(chunk)
+    try:
+        return len(json.dumps(chunk, default=str))
+    except Exception:
+        return len(repr(chunk))
+
+
 @dataclass
 class QueryMetadata:
     context_lengths: list[int]
@@ -243,18 +243,7 @@ class QueryMetadata:
             self.context_type = "str"
         elif isinstance(prompt, dict):
             self.context_type = "dict"
-            self.context_lengths = []
-            for chunk in prompt.values():
-                if isinstance(chunk, str):
-                    self.context_lengths.append(len(chunk))
-                    continue
-                try:
-                    import json
-
-                    self.context_lengths.append(len(json.dumps(chunk, default=str)))
-                except Exception:
-                    self.context_lengths.append(len(repr(chunk)))
-            self.context_type = "dict"
+            self.context_lengths = [_chunk_char_length(chunk) for chunk in prompt.values()]
         elif isinstance(prompt, list):
             self.context_type = "list"
             if len(prompt) == 0:
@@ -263,14 +252,7 @@ class QueryMetadata:
                 if "content" in prompt[0]:
                     self.context_lengths = [len(str(chunk.get("content", ""))) for chunk in prompt]
                 else:
-                    self.context_lengths = []
-                    for chunk in prompt:
-                        try:
-                            import json
-
-                            self.context_lengths.append(len(json.dumps(chunk, default=str)))
-                        except Exception:
-                            self.context_lengths.append(len(repr(chunk)))
+                    self.context_lengths = [_chunk_char_length(chunk) for chunk in prompt]
             else:
                 self.context_lengths = [len(chunk) for chunk in prompt]
         else:

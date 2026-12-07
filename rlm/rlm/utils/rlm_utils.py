@@ -76,9 +76,9 @@ def retry_with_backoff(
                             max_delay,
                         )
 
-                        # Add jitter if enabled (±25% of delay)
+                        # Add jitter if enabled (±25% of delay), clamped to max_delay
                         if jitter:
-                            delay = delay * (0.75 + random.random() * 0.5)
+                            delay = min(delay * (0.75 + random.random() * 0.5), max_delay)
 
                         logger.warning(
                             f"Attempt {attempt + 1}/{max_retries + 1} failed for {func.__name__}: {e}. "

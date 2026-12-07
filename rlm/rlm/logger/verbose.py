@@ -8,12 +8,18 @@ Uses a "Tokyo Night" inspired color theme.
 
 from typing import Any
 
-from rich.console import Console, Group
-from rich.panel import Panel
-from rich.rule import Rule
-from rich.style import Style
-from rich.table import Table
-from rich.text import Text
+try:
+    from rich.console import Console, Group
+    from rich.panel import Panel
+    from rich.rule import Rule
+    from rich.style import Style
+    from rich.table import Table
+    from rich.text import Text
+
+    _HAS_RICH = True
+except ImportError:
+    _HAS_RICH = False
+    Console = Group = Panel = Rule = Style = Table = Text = None  # type: ignore[assignment]
 
 from rlm.core.types import CodeBlock, RLMIteration, RLMMetadata
 
@@ -35,14 +41,18 @@ COLORS = {
 }
 
 # Rich styles
-STYLE_PRIMARY = Style(color=COLORS["primary"], bold=True)
-STYLE_SECONDARY = Style(color=COLORS["secondary"])
-STYLE_SUCCESS = Style(color=COLORS["success"])
-STYLE_WARNING = Style(color=COLORS["warning"])
-STYLE_ERROR = Style(color=COLORS["error"])
-STYLE_TEXT = Style(color=COLORS["text"])
-STYLE_MUTED = Style(color=COLORS["muted"])
-STYLE_ACCENT = Style(color=COLORS["accent"], bold=True)
+if _HAS_RICH:
+    STYLE_PRIMARY = Style(color=COLORS["primary"], bold=True)
+    STYLE_SECONDARY = Style(color=COLORS["secondary"])
+    STYLE_SUCCESS = Style(color=COLORS["success"])
+    STYLE_WARNING = Style(color=COLORS["warning"])
+    STYLE_ERROR = Style(color=COLORS["error"])
+    STYLE_TEXT = Style(color=COLORS["text"])
+    STYLE_MUTED = Style(color=COLORS["muted"])
+    STYLE_ACCENT = Style(color=COLORS["accent"], bold=True)
+else:
+    STYLE_PRIMARY = STYLE_SECONDARY = STYLE_SUCCESS = STYLE_WARNING = None
+    STYLE_ERROR = STYLE_TEXT = STYLE_MUTED = STYLE_ACCENT = None
 
 
 def _to_str(value: Any) -> str:
@@ -70,8 +80,8 @@ class VerbosePrinter:
         Args:
             enabled: Whether verbose printing is enabled. If False, all methods are no-ops.
         """
-        self.enabled = enabled
-        self.console = Console() if enabled else None
+        self.enabled = enabled and _HAS_RICH
+        self.console = Console() if self.enabled else None
         self._iteration_count = 0
 
     def print_header(

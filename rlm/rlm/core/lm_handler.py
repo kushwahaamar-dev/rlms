@@ -165,7 +165,9 @@ class LMHandler:
         self._server = ThreadingLMServer((self.host, self._port), LMRequestHandler)
         self._server.lm_handler = self  # type: ignore
 
-        self._thread = Thread(target=self._server.serve_forever, daemon=True)
+        self._thread = Thread(
+            target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        )
         self._thread.start()
 
         return self.address
@@ -174,6 +176,7 @@ class LMHandler:
         """Stop the socket server."""
         if self._server:
             self._server.shutdown()
+            self._server.server_close()
             self._server = None
             self._thread = None
 
