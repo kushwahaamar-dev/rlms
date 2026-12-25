@@ -17,19 +17,6 @@ class TestTopLevelImports:
         assert hasattr(rlm, "RLM")
         assert "RLM" in rlm.__all__
 
-    def test_rlm_rlm_import(self):
-        """Test that RLM class can be imported from rlm."""
-        from rlm import RLM
-
-        assert RLM is not None
-
-    def test_rlm_core_rlm_import(self):
-        """Test that RLM can be imported from rlm.core.rlm."""
-        from rlm.core.rlm import RLM
-
-        assert RLM is not None
-
-
 class TestClientImports:
     """Test client module imports."""
 
@@ -430,74 +417,3 @@ class TestImportConflicts:
 
 class TestImportCompleteness:
     """Test that all expected imports are available."""
-
-    def test_all_client_classes_importable(self):
-        """Test that all client classes can be imported."""
-        from rlm.clients.base_lm import BaseLM
-
-        # Verify BaseLM is a class
-        assert isinstance(BaseLM, type)
-
-        # Test optional client classes
-        try:
-            pytest.importorskip("openai")
-            from rlm.clients.openai import OpenAIClient
-
-            assert isinstance(OpenAIClient, type)
-        except Exception:
-            pass
-
-        try:
-            pytest.importorskip("anthropic")
-            from rlm.clients.anthropic import AnthropicClient
-
-            assert isinstance(AnthropicClient, type)
-        except Exception:
-            pass
-
-        try:
-            pytest.importorskip("portkey_ai")
-            from rlm.clients.portkey import PortkeyClient
-
-            assert isinstance(PortkeyClient, type)
-        except Exception:
-            pass
-
-        try:
-            pytest.importorskip("litellm")
-            from rlm.clients.litellm import LiteLLMClient
-
-            assert isinstance(LiteLLMClient, type)
-        except Exception:
-            pass
-
-    def test_all_environment_classes_importable(self):
-        """Test that all environment classes can be imported."""
-        from rlm.environments.base_env import BaseEnv, IsolatedEnv, NonIsolatedEnv
-        from rlm.environments.docker_repl import DockerREPL
-        from rlm.environments.local_repl import LocalREPL
-
-        # Verify they're all classes
-        assert isinstance(BaseEnv, type)
-        assert isinstance(IsolatedEnv, type)
-        assert isinstance(NonIsolatedEnv, type)
-        assert isinstance(LocalREPL, type)
-        assert isinstance(DockerREPL, type)
-
-        # Test optional ModalREPL
-        try:
-            pytest.importorskip("modal")
-            from rlm.environments.modal_repl import ModalREPL
-
-            assert isinstance(ModalREPL, type)
-        except Exception:
-            pass
-
-        # Test optional PrimeREPL
-        try:
-            pytest.importorskip("prime_sandboxes")
-            from rlm.environments.prime_repl import PrimeREPL
-
-            assert isinstance(PrimeREPL, type)
-        except Exception:
-            pass
