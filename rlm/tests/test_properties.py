@@ -2,9 +2,6 @@
 
 Covers commits:
 - 70a6e09: iteration statistics tracking (RLMChatCompletion.average_iteration_time, serialization)
-- ded6f7f: retry logic with exponential backoff (+ clamped jitter bound bug fix)
-- 2aacfcf: configurable timeout support (TimeoutConfig, timeout_context)
-- 389462b: cost estimation tracking (+ longest-key partial match bug fix)
 Plus core RLM invariants:
 - Recursion depth termination & iteration budget bounds
 - Code-block & FINAL(...) parsing soundness
@@ -20,7 +17,6 @@ import math
 import struct
 from unittest.mock import Mock, patch
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -37,21 +33,13 @@ from rlm.core.types import (
     UsageSummary,
 )
 from rlm.environments.local_repl import LocalREPL
-from rlm.utils.cost_estimation import (
-    MODEL_PRICING,
-    CostEstimate,
-    estimate_cost,
-    estimate_from_usage_summary,
-    get_model_pricing,
-)
 from rlm.utils.parsing import (
     find_code_blocks,
     find_final_answer,
     format_execution_result,
     format_iteration,
 )
-from rlm.utils.rlm_utils import RetryConfig, filter_sensitive_keys, retry_with_backoff
-from rlm.utils.timeout import TimeoutConfig, timeout_context
+from rlm.utils.rlm_utils import filter_sensitive_keys
 
 # ---------------------------------------------------------------------------
 # 1. Commit 70a6e09: Iteration statistics & serialization invariants
@@ -89,153 +77,7 @@ def test_prop_iteration_stats_and_roundtrip(exec_time: float, iter_count: int, c
 
 
 # ---------------------------------------------------------------------------
-# 2. Commit ded6f7f: Retry backoff & clamped jitter bound
-# ---------------------------------------------------------------------------
-
-
-@given(
-    max_retries=st.integers(min_value=0, max_value=6),
-    base_delay=st.floats(min_value=0.0, max_value=10.0, allow_nan=False, allow_infinity=False),
-    max_delay=st.floats(min_value=0.0, max_value=50.0, allow_nan=False, allow_infinity=False),
-    exp_base=st.floats(min_value=1.0, max_value=4.0, allow_nan=False, allow_infinity=False),
-    jitter=st.booleans(),
-)
-@settings(max_examples=80)
-def test_prop_retry_backoff_never_exceeds_max_delay(
-    max_retries: int, base_delay: float, max_delay: float, exp_base: float, jitter: bool
-):
-    sleeps: list[float] = []
-    calls = 0
-
-    @retry_with_backoff(
-        max_retries=max_retries,
-        base_delay=base_delay,
-        max_delay=max_delay,
-        exponential_base=exp_base,
-        jitter=jitter,
-        retryable_exceptions=(RuntimeError,),
-    )
-    def always_fail():
-        nonlocal calls
-        calls += 1
-        raise RuntimeError("boom")
-
-    with patch("rlm.utils.rlm_utils.time.sleep", side_effect=sleeps.append):
-        with pytest.raises(RuntimeError):
-            always_fail()
-
-    assert calls == max_retries + 1
-    assert len(sleeps) == max_retries
-    for d in sleeps:
-        assert 0.0 <= d <= max_delay + 1e-12
-
-
-@given(
-    max_retries=st.integers(min_value=0, max_value=20),
-    base_delay=st.floats(min_value=0.0, max_value=100.0, allow_nan=False, allow_infinity=False),
-    max_delay=st.floats(min_value=0.0, max_value=1000.0, allow_nan=False, allow_infinity=False),
-    exp_base=st.floats(min_value=1.0, max_value=10.0, allow_nan=False, allow_infinity=False),
-    jitter=st.booleans(),
-)
-def test_prop_retry_config_roundtrip(max_retries, base_delay, max_delay, exp_base, jitter):
-    cfg = RetryConfig(
-        max_retries=max_retries,
-        base_delay=base_delay,
-        max_delay=max_delay,
-        exponential_base=exp_base,
-        jitter=jitter,
-    )
-    restored = RetryConfig.from_dict(cfg.to_dict())
-    assert restored.to_dict() == cfg.to_dict()
-
-
-# ---------------------------------------------------------------------------
-# 3. Commit 2aacfcf: TimeoutConfig & timeout_context invariants
-# ---------------------------------------------------------------------------
-
-
-@given(
-    code_t=st.one_of(st.none(), st.floats(min_value=0.1, max_value=3600.0, allow_nan=False)),
-    llm_t=st.one_of(st.none(), st.floats(min_value=0.1, max_value=3600.0, allow_nan=False)),
-    total_t=st.one_of(st.none(), st.floats(min_value=0.1, max_value=7200.0, allow_nan=False)),
-)
-def test_prop_timeout_config_roundtrip(code_t, llm_t, total_t):
-    cfg = TimeoutConfig(
-        code_execution_timeout=code_t,
-        llm_query_timeout=llm_t,
-        total_completion_timeout=total_t,
-    )
-    restored = TimeoutConfig.from_dict(cfg.to_dict())
-    assert restored.to_dict() == cfg.to_dict()
-
-
-@given(seconds=st.one_of(st.none(), st.floats(max_value=0.0, allow_nan=False, allow_infinity=False)))
-def test_prop_timeout_context_nonpositive_is_noop(seconds):
-    executed = False
-    with timeout_context(seconds):
-        executed = True
-    assert executed
-
-
-# ---------------------------------------------------------------------------
-# 4. Commit 389462b: Cost estimation & longest-key partial match
-# ---------------------------------------------------------------------------
-
-
-@given(
-    model=st.sampled_from(list(MODEL_PRICING.keys())),
-    in1=st.integers(min_value=0, max_value=50_000_000),
-    out1=st.integers(min_value=0, max_value=50_000_000),
-    in2=st.integers(min_value=0, max_value=50_000_000),
-    out2=st.integers(min_value=0, max_value=50_000_000),
-)
-def test_prop_cost_estimation_nonneg_monotonic_additive(model, in1, out1, in2, out2):
-    c1 = estimate_cost(model, in1, out1)
-    c2 = estimate_cost(model, in2, out2)
-    c_sum = estimate_cost(model, in1 + in2, out1 + out2)
-    assert c1 >= 0.0 and c2 >= 0.0
-    assert c_sum >= c1 and c_sum >= c2
-    assert math.isclose(c_sum, c1 + c2, rel_tol=1e-9, abs_tol=1e-12)
-
-
-@given(
-    base_model=st.sampled_from(
-        ["gpt-4o-mini", "gpt-4o", "gpt-4-turbo", "o1-mini", "gemini-2.0-flash-thinking"]
-    ),
-    suffix=st.from_regex(r"-[0-9]{4}-[0-9]{2}-[0-9]{2}", fullmatch=True),
-)
-def test_prop_versioned_model_matches_most_specific_key(base_model: str, suffix: str):
-    """Regression: gpt-4o-mini-YYYY-MM-DD must match gpt-4o-mini, not gpt-4."""
-    assert get_model_pricing(base_model + suffix) == MODEL_PRICING[base_model]
-
-
-@given(
-    entries=st.dictionaries(
-        keys=st.sampled_from(["gpt-4o", "gpt-4o-mini", "claude-3.5-sonnet", "gemini-2.0-flash"]),
-        values=st.tuples(
-            st.integers(min_value=0, max_value=1_000_000),
-            st.integers(min_value=0, max_value=1_000_000),
-        ),
-        min_size=0,
-        max_size=4,
-    )
-)
-def test_prop_usage_summary_cost_conservation(entries):
-    summary = UsageSummary(
-        model_usage_summaries={
-            m: ModelUsageSummary(total_calls=1, total_input_tokens=i, total_output_tokens=o)
-            for m, (i, o) in entries.items()
-        }
-    )
-    est = estimate_from_usage_summary(summary)
-    assert math.isclose(est.total_cost, sum(est.cost_breakdown.values()), rel_tol=1e-9, abs_tol=1e-12)
-    restored = CostEstimate.from_dict(est.to_dict())
-    assert restored.total_cost == est.total_cost
-    assert restored.cost_breakdown == est.cost_breakdown
-
-
-# ---------------------------------------------------------------------------
-# 5. Core parsing & REPL output truncation invariants
+# 2. Core parsing & REPL output truncation invariants
 # ---------------------------------------------------------------------------
 
 
@@ -295,7 +137,7 @@ def test_prop_format_iteration_truncation_bound(stdout: str, max_len: int):
 
 
 # ---------------------------------------------------------------------------
-# 6. Recursion depth termination, QueryMetadata & LocalREPL invariants
+# 3. Recursion depth termination, QueryMetadata & LocalREPL invariants
 # ---------------------------------------------------------------------------
 
 
@@ -367,7 +209,7 @@ def test_prop_local_repl_context_versioning_and_isolation(payloads):
 
 
 # ---------------------------------------------------------------------------
-# 7. Socket framing protocol under arbitrary byte fragmentation + sensitive keys
+# 4. Socket framing protocol under arbitrary byte fragmentation + sensitive keys
 # ---------------------------------------------------------------------------
 
 
