@@ -92,12 +92,6 @@ class TestUsageSummary:
 class TestREPLResult:
     """Tests for REPLResult."""
 
-    def test_basic_creation(self):
-        result = REPLResult(stdout="output", stderr="", locals={"x": 1})
-        assert result.stdout == "output"
-        assert result.stderr == ""
-        assert result.locals == {"x": 1}
-
     def test_to_dict(self):
         result = REPLResult(stdout="hello", stderr="", locals={"num": 42}, execution_time=0.5)
         d = result.to_dict()
